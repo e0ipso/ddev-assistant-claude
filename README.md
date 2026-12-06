@@ -61,11 +61,8 @@ ddev exec claude --version
 | | This add-on | FreelyGive/ddev-claude-code |
 |---|---|---|
 | **Config approach** | Seeds a writable container `~/.claude/` from your host config on restart — zero setup if you already use Claude on the host | Stores config per-project in `.ddev/claude-code/` via symlinks; requires interactive setup on first run |
-| **Security** | The host seed is read-only, so the container cannot modify host config | Symlinks allow the container to write to config files |
-| **Install method** | Official Anthropic installer (`claude.ai/install.sh`) | `npm install -g @anthropic-ai/claude-code` |
-| **Install location** | Standalone binary at `/usr/local/bin/claude`, on `$PATH` for every shell, no per-start hooks | npm global install runs as root during Docker build |
+| **Security** | The host seed is read-only, so the container cannot modify host config | Symlinks allow the container to write to config files
 | **Mount safety** | Pre-start hook ensures the host config directory exists before Docker mounts it | No equivalent safeguard |
-| **Tests / CI** | BATS integration tests, GitHub Actions CI matrix (DDEV stable + HEAD), daily scheduled runs | No tests or CI visible in the repository |
 
 This add-on does one thing: install Claude Code into your DDEV container and share your existing host configuration. Nothing else.
 
