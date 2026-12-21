@@ -1,12 +1,12 @@
 {
-  "version": "4.7.0",
+  "version": "4.9.6",
   "workspaceSchemaVersion": 4,
-  "timestamp": "2026-11-14T17:23:44.940Z",
+  "timestamp": "2026-12-21T20:55:40.592Z",
   "files": {
-    "config/STRIKETHROO.md": "98331dd4834b916d0b603263ac8d8306a6591bfd5889ea83873b04c3b0437177",
-    "config/config.yaml": "ac338e87f9d1e79f7612e445fcc283de501baf8e29f63218fafb21332452ab2f",
+    "config/STRIKETHROO.md": "07419a2d81a7e12a930b5d74d4a9bc205f79aee51e3b52622cc46dcdc5e831a4",
+    "config/config.yaml": "ac6f730e1dfb40c0163ffab8cefb05788fe9643b9305a319e1265dfb17ece480",
     "config/hooks/CODE_REVIEW.md": "ea3ca8ace68553f2493c7335e47015cfdb515605fa00acad18bfbb966c713e2b",
-    "config/hooks/POST_ERROR_DETECTION.md": "a8d17efccf8c88f539c22fa9d031d64ff106130280752896a67d4115471846c1",
+    "config/hooks/POST_ERROR_DETECTION.md": "77fcdb5c45c71bad1db47f343d139cf5a77120d871d1bb3cd2ab96272fda1e01",
     "config/hooks/POST_EXECUTION.md": "a4425da82af5c5d6d7f1604a274f9524f142799212cd5d2720785f635fc898fa",
     "config/hooks/POST_PHASE.md": "bc93df1dd0c4569efbef262cb6391708272f554fcbcc874ece76787db2b2b2ff",
     "config/hooks/POST_PLAN.md": "4aa55bab300db517f3a7712a1c6cdb6d4acf9098db6f128a64a1c0975627240e",
@@ -25,6 +25,9 @@
     "config/templates/PLAN_TEMPLATE.md": "714115b5c3c3d4f6ddc281cbc7ea3872f1e436654d4a2442ce64b051ceb83870",
     "config/templates/TASK_TEMPLATE.md": "89e52d079f17d23664e5a56b2bff018279e9b2e10e15a0ea9e2ab7b19327e341",
     "config/templates/UPDATE_NOTICE_TEMPLATE.md": "3dc8a87667f609f88db968c3a82fc20f8b59054b93e8562d52aeb47681b8cc89"
+  },
+  "managedFiles": {
+    ".ai/strikethroo/.gitignore": "60a827d8d37169dc71cfc8f05dc90fff3734ecf513d37613aba6cec28671d277"
   },
   "harnesses": [
     "claude",

@@ -1,77 +1,84 @@
 {
-  "version": 1,
   "skills": {
     "kk-add": {
-      "source": "e0ipso/kenkeep",
-      "sourceType": "github",
+      "computedHash": "da1537bb32ee11a35fb4c9b4de08f9aab9d759e1d1670bc93c06dac5eb82a6b5",
       "skillPath": ".cursor/skills/kk-add/SKILL.md",
-      "computedHash": "1935e140b06b36c070b93488899fe0f95ba77b062c012a4b4c1c6e06d4c0d1ba"
+      "source": "e0ipso/kenkeep",
+      "sourceType": "github"
     },
     "kk-bootstrap": {
-      "source": "e0ipso/kenkeep",
-      "sourceType": "github",
+      "computedHash": "3755ef1fc1d8d1e08c75771329a3761b28ab8375d72b3d3a1bc425d38751579d",
       "skillPath": ".cursor/skills/kk-bootstrap/SKILL.md",
-      "computedHash": "7fffbd99225cb65d222b0d6a1f50bed9dac8301a3c73fc25500cb4537b98d6a8"
+      "source": "e0ipso/kenkeep",
+      "sourceType": "github"
     },
     "kk-curate": {
-      "source": "e0ipso/kenkeep",
-      "sourceType": "github",
+      "computedHash": "4363990425fb44705e0d90aec32d2871d4acc7c10d936d346c45f14eec6fab60",
       "skillPath": ".cursor/skills/kk-curate/SKILL.md",
-      "computedHash": "53c3218d31a6b5e148d40674f8f4c2ea070848d1bb4af22a3df51f3bba83306b"
+      "source": "e0ipso/kenkeep",
+      "sourceType": "github"
     },
     "kk-migrate": {
-      "source": "e0ipso/kenkeep",
-      "sourceType": "github",
+      "computedHash": "8d191db38040cdf36a3a9d6f349564c2a2fb077be38f878c4996a5589d6701ac",
       "skillPath": ".cursor/skills/kk-migrate/SKILL.md",
-      "computedHash": "31a6f0c2c373565cb63381f6d106d270dd415d2bad8058c7e85863aef7a6727e"
+      "source": "e0ipso/kenkeep",
+      "sourceType": "github"
     },
     "kk-session-extract": {
-      "source": "e0ipso/kenkeep",
-      "sourceType": "github",
+      "computedHash": "bd608857550fbd859988bb80274ed97ad5fa9857f4de0582fa9ad01a1128ea78",
       "skillPath": ".cursor/skills/kk-session-extract/SKILL.md",
-      "computedHash": "eec0266ba6d78c60b4f066f2198d657b16aad8bdc54cd3662f89f1ebf84e0d01"
+      "source": "e0ipso/kenkeep",
+      "sourceType": "github"
     },
     "st-code-review": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "4a6ee4267c9570f048916835e7b8644779e6aa0df1341c35b74ac12fba210864",
       "skillPath": "skills/st-code-review/SKILL.md",
-      "computedHash": "a888826df26b64d932952c7bfc3eeaace2b6dddabe685b24f1a542b1a00cd7b0"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-create-plan": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "ccd63495d067f52a13c14acbb3bee5e02cb910cef281e117e65719a95d182ed0",
       "skillPath": "skills/st-create-plan/SKILL.md",
-      "computedHash": "7ea222b7576e5fab9ffe54661d85c1f919cdf67f303e3d5caf14b65b282aacb9"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-execute-blueprint": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "4446aa8734b1b6ce42af947d2a6dea34c784e97b8cb3a7fa36b8a5f459d59ec7",
       "skillPath": "skills/st-execute-blueprint/SKILL.md",
-      "computedHash": "220be781e82ca60ddc7cd935787a4f34a8de726949646498d7ee1c15d4238664"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-execute-task": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "29a414af05326d4f41fffb6796357c2bd91d2e053e0b111f8b2cc00b7ebd77de",
       "skillPath": "skills/st-execute-task/SKILL.md",
-      "computedHash": "8520979734b6ab682f944bec5656ff3924e40ea60330a5f1f81613eb5a7ceadf"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-full-workflow": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "1247ab53f61adda055d2d9f47c79f21e1672a588b3e459d12ec33cd4a01215a2",
       "skillPath": "skills/st-full-workflow/SKILL.md",
-      "computedHash": "0988ed20a650c8e03af99a550a04dfc9f787fa6c6f9e6bd187d3488dfc5d4904"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-generate-tasks": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "4dcd88b59036a00a243c08f4ba0238ae72cc7f0516abd478f1fc6cc75bc6b2c7",
       "skillPath": "skills/st-generate-tasks/SKILL.md",
-      "computedHash": "4a3357c971c37ec38e2b3b62647343ccd27a5e6804b9a3775117ce99a4f6e34f"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     },
     "st-refine-plan": {
-      "source": "e0ipso/strikethroo",
-      "sourceType": "github",
+      "commit": "44e8108bf22da94217f7729cafd4ac17e5d1c5d2",
+      "computedHash": "aec4dc527f596ac031b013f44c71933109dc119c960ba5e396300208841e62e8",
       "skillPath": "skills/st-refine-plan/SKILL.md",
-      "computedHash": "9681f5de33640cc8020d7a27fa5f09aac18e503b528e0a860c0bcb7a02bd7431"
+      "source": "e0ipso/strikethroo",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

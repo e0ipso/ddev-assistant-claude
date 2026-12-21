@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-capture.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-capture.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-capture.cjs; fi'",
             "timeout": 30
           }
         ]
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-lint-tick.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-lint-tick.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-lint-tick.cjs; fi'",
             "timeout": 30
           }
         ]
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-capture.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-capture.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-capture.cjs; fi'",
             "timeout": 30
           }
         ]
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-session-start.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-session-start.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-session-start.cjs; fi'",
             "timeout": 30
           }
         ]
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-proposal-drain.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-proposal-drain.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-proposal-drain.cjs; fi'",
             "timeout": 30
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./.ai/kenkeep/hooks/codex/kk-prompt-context.cjs",
+            "command": "sh -c 'if [ -f ./.ai/kenkeep/hooks/codex/kk-prompt-context.cjs ]; then exec node ./.ai/kenkeep/hooks/codex/kk-prompt-context.cjs; fi'",
             "timeout": 30
           }
         ]

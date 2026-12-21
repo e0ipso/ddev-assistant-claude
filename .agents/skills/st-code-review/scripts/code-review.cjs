@@ -35,19 +35,14 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var code_review_exports = {};
 __export(code_review_exports, {
   _classify: () => _classify,
-  _extractReviewDocument: () => extractReviewDocument,
-  _makeDeliveryToken: () => makeDeliveryToken,
-  _readBaseCommit: () => readBaseCommit,
   _readCumulativeDiff: () => readCumulativeDiff,
   _resultLine: () => _resultLine,
-  buildReviewerPrompt: () => buildReviewerPrompt,
   createFindingsGate: () => createFindingsGate,
-  main: () => main,
   runReview: () => runReview
 });
 module.exports = __toCommonJS(code_review_exports);
-var fs9 = __toESM(require("fs"));
-var path9 = __toESM(require("path"));
+var fs10 = __toESM(require("fs"));
+var path10 = __toESM(require("path"));
 
 // src/types.ts
 var SUPPORTED_HARNESSES = [
@@ -90,16 +85,15 @@ var execGitDiffAllowingChanges = (args, opts = {}) => {
   }
 };
 var splitNulDelimited = (listing) => listing.split("\0").filter((entry) => entry.length > 0);
+var isCommitSha = (value) => typeof value === "string" && /^[0-9a-f]{40}$/i.test(value);
 var readBaseCommit = (filePath) => {
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    if (parsed && typeof parsed === "object") {
-      const candidate = parsed.baseCommit;
-      if (typeof candidate === "string" && /^[0-9a-f]{40}$/i.test(candidate)) return candidate;
-    }
+    const candidate = parsed?.baseCommit;
+    return isCommitSha(candidate) ? candidate : null;
   } catch {
+    return null;
   }
-  return null;
 };
 
 // src/skill-scripts/shared/review-scope.ts
@@ -254,21 +248,19 @@ ${input.diff}
 var fs2 = __toESM(require("fs"));
 var path = __toESM(require("path"));
 var EXPECTED_SCHEMA = true ? 4 : 4;
-var isValidStrikethrooRoot = (strikethrooPath) => {
+var isStrikethrooRootDir = (strikethrooPath, requireVersion = true) => {
   try {
-    if (!fs2.existsSync(strikethrooPath)) return false;
     if (!fs2.lstatSync(strikethrooPath).isDirectory()) return false;
     const metadataPath = path.join(strikethrooPath, ".init-metadata.json");
-    if (!fs2.existsSync(metadataPath)) return false;
     const metadata = JSON.parse(fs2.readFileSync(metadataPath, "utf8"));
-    return metadata && typeof metadata === "object" && "version" in metadata;
-  } catch (_err) {
+    return typeof metadata === "object" && metadata !== null && (!requireVersion || "version" in metadata);
+  } catch {
     return false;
   }
 };
 var getStrikethrooAt = (directory) => {
   const strikethrooPath = path.join(directory, ".ai", "strikethroo");
-  return isValidStrikethrooRoot(strikethrooPath) ? strikethrooPath : null;
+  return isStrikethrooRootDir(strikethrooPath) ? strikethrooPath : null;
 };
 var checkWorkspaceSchema = (strikethrooRoot) => {
   let metadata;
@@ -310,15 +302,45 @@ var findStrikethrooRoot = (startPath = process.cwd()) => {
   return root;
 };
 
-// src/skill-scripts/shared/safe-fs.ts
+// src/skill-scripts/shared/primitives.ts
 var fs3 = __toESM(require("fs"));
+var errorMessage = (error) => error instanceof Error ? error.message : String(error);
+var isObjectRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isPlainRecord = (value) => {
+  if (!isObjectRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+var readTextOrNull = (filePath) => {
+  try {
+    return fs3.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+};
+function emitJsonLine(result, exitCode) {
+  process.stdout.write(`${JSON.stringify(result)}
+`);
+  process.exit(exitCode);
+}
+var assertCoversHarnesses = (registry, name) => {
+  const keys = Object.keys(registry).sort();
+  if (keys.join("\0") !== [...SUPPORTED_HARNESSES].sort().join("\0")) {
+    throw new Error(`${name} registry does not cover SUPPORTED_HARNESSES exactly.`);
+  }
+};
+var unknownKeys = (record, allowed) => Object.keys(record).filter((key) => !allowed.includes(key));
+
+// src/skill-scripts/shared/safe-fs.ts
+var fs4 = __toESM(require("fs"));
 var path2 = __toESM(require("path"));
 var DEFAULT_MAX_READ_BYTES = 8 * 1024 * 1024;
 var fail = (error, message) => ({ error, message });
+var symlinkRefused = () => fail("symlink", "Symbolic links inside the workspace are not allowed.");
 var errno = (err) => typeof err === "object" && err !== null && "code" in err ? String(err.code) : void 0;
 var canonicalRootOf = (root) => {
   try {
-    return fs3.realpathSync.native(path2.resolve(root));
+    return fs4.realpathSync.native(path2.resolve(root));
   } catch {
     return fail("not-found", "Workspace root does not exist.");
   }
@@ -341,7 +363,7 @@ var resolveContained = (root, input, options = {}) => {
   let current = canonicalRoot;
   let stats;
   try {
-    stats = fs3.lstatSync(canonicalRoot);
+    stats = fs4.lstatSync(canonicalRoot);
   } catch {
     return fail("fs-error", "Could not inspect path.");
   }
@@ -349,7 +371,7 @@ var resolveContained = (root, input, options = {}) => {
     const isLeaf = i === parts.length - 1;
     current = path2.join(current, parts[i]);
     try {
-      stats = fs3.lstatSync(current);
+      stats = fs4.lstatSync(current);
     } catch (err) {
       const code = errno(err);
       if (code === "ENOENT" || code === "ENOTDIR") {
@@ -360,9 +382,7 @@ var resolveContained = (root, input, options = {}) => {
       }
       return fail("fs-error", "Could not inspect path.");
     }
-    if (stats.isSymbolicLink()) {
-      return fail("symlink", "Symbolic links inside the workspace are not allowed.");
-    }
+    if (stats.isSymbolicLink()) return symlinkRefused();
     if (!isLeaf && !stats.isDirectory()) {
       return fail("not-a-directory", "A path component is not a directory.");
     }
@@ -379,20 +399,19 @@ var readContainedFile = (root, input, options = {}) => {
   const resolved = resolveContained(root, input);
   if ("error" in resolved) return resolved;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_READ_BYTES;
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs3.constants;
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs4.constants;
   const flags = (O_RDONLY ?? 0) | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0);
   let fd;
   try {
-    fd = fs3.openSync(resolved.path, flags);
+    fd = fs4.openSync(resolved.path, flags);
   } catch (err) {
     const code = errno(err);
-    if (code === "ELOOP")
-      return fail("symlink", "Symbolic links inside the workspace are not allowed.");
+    if (code === "ELOOP") return symlinkRefused();
     if (code === "ENOENT") return fail("not-found", "Path does not exist.");
     return fail("fs-error", "Could not open file.");
   }
   try {
-    const opened = fs3.fstatSync(fd);
+    const opened = fs4.fstatSync(fd);
     if (!opened.isFile()) return fail("not-a-file", "Path is not a regular file.");
     if (O_NOFOLLOW === void 0 && resolved.stats) {
       if (opened.dev !== resolved.stats.dev || opened.ino !== resolved.stats.ino) {
@@ -404,7 +423,7 @@ var readContainedFile = (root, input, options = {}) => {
     let total = 0;
     const chunk = Buffer.alloc(64 * 1024);
     for (; ; ) {
-      const read = fs3.readSync(fd, chunk, 0, chunk.length, null);
+      const read = fs4.readSync(fd, chunk, 0, chunk.length, null);
       if (read === 0) break;
       total += read;
       if (total > maxBytes) return fail("too-large", "File exceeds the size limit.");
@@ -414,7 +433,7 @@ var readContainedFile = (root, input, options = {}) => {
   } catch {
     return fail("fs-error", "Could not read file.");
   } finally {
-    fs3.closeSync(fd);
+    fs4.closeSync(fd);
   }
 };
 
@@ -2884,11 +2903,6 @@ var CHOMPING_KEEP = CHOMPING_MODE.KEEP;
 var MAX_FRONTMATTER_BYTES = 64 * 1024;
 var OPENING_FENCE = /^---([^\r\n]*)\r?\n/;
 var CLOSING_FENCE = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m;
-var isPlainObject2 = (value) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
 var hasYamlContent = (block) => block.split(/\r?\n/).some((line) => {
   const trimmed = line.trim();
   return trimmed !== "" && !trimmed.startsWith("#");
@@ -2935,7 +2949,7 @@ var readYamlFrontmatter = (markdown) => {
       reason: `Frontmatter is not valid YAML: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
     };
   }
-  if (!isPlainObject2(parsed)) {
+  if (!isPlainRecord(parsed)) {
     return { kind: "invalid", reason: "Frontmatter must be a YAML mapping." };
   }
   return { kind: "data", data: parsed };
@@ -2947,40 +2961,31 @@ var parseWorkspaceConfiguration = (contents) => {
   try {
     return { kind: "document", document: hasYamlContent(contents) ? load(contents) : {} };
   } catch (error) {
-    return {
-      kind: "invalid",
-      detail: `config.yaml is not valid YAML: ${error instanceof Error ? error.message : String(error)}`
-    };
+    return { kind: "invalid", detail: `config.yaml is not valid YAML: ${errorMessage(error)}` };
   }
 };
 
 // src/skill-scripts/shared/code-review-configuration.ts
-var isPlainObject3 = (value) => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
 var loadCodeReviewConfiguration = (strikethrooRoot) => {
   const read = readContainedFile(strikethrooRoot, WORKSPACE_CONFIG_RELPATH);
   if ("error" in read) {
     if (read.error === "not-found") return { kind: "config", enabled: false };
     return { kind: "invalid", detail: `config.yaml could not be read: ${read.message}` };
   }
-  const contents = read.content;
-  const parsed = parseWorkspaceConfiguration(contents);
+  const parsed = parseWorkspaceConfiguration(read.content);
   if (parsed.kind === "invalid") return parsed;
   const { document } = parsed;
-  if (!isPlainObject3(document)) {
+  if (!isPlainRecord(document)) {
     return { kind: "invalid", detail: "config.yaml must be a YAML mapping." };
   }
   if (!Object.prototype.hasOwnProperty.call(document, "code_review")) {
     return { kind: "config", enabled: false };
   }
   const section = document.code_review;
-  if (!isPlainObject3(section)) {
+  if (!isPlainRecord(section)) {
     return { kind: "invalid", detail: "config.yaml code_review must be a YAML mapping." };
   }
-  const unsupported = Object.keys(section).find((key) => key !== "enabled");
+  const unsupported = unknownKeys(section, ["enabled"])[0];
   if (unsupported !== void 0) {
     return { kind: "invalid", detail: `config.yaml code_review.${unsupported} is not supported.` };
   }
@@ -2994,11 +2999,10 @@ var loadCodeReviewConfiguration = (strikethrooRoot) => {
 };
 
 // src/skill-scripts/shared/plan-resolve.ts
-var fs5 = __toESM(require("fs"));
 var path5 = __toESM(require("path"));
 
 // src/skill-scripts/shared/plan-scan.ts
-var fs4 = __toESM(require("fs"));
+var fs5 = __toESM(require("fs"));
 var path4 = __toESM(require("path"));
 
 // src/skill-scripts/shared/frontmatter.ts
@@ -3014,7 +3018,6 @@ var extractPlanId = (content, _filePath) => {
 var idFromName = (name) => parseInteger(/^(?:plan-)?(\d+)--/.exec(name)?.[1]) ?? null;
 
 // src/skill-scripts/shared/plan-scan.ts
-var PLAN_EXTENSIONS = [".md"];
 var discoverPlanId = (content, file) => {
   const id = extractPlanId(content, file);
   if (id !== null) return id;
@@ -3022,40 +3025,27 @@ var discoverPlanId = (content, file) => {
   if (!/^plan(?:-.*)?\.md$/.test(name) || splitFrontmatter(content).kind !== "block") return null;
   return idFromName(path4.basename(path4.dirname(file))) ?? idFromName(name);
 };
-var scanPlanDir = (planDirPath, dirName, isArchive) => {
-  let entries;
+var entriesOf = (dir) => {
   try {
-    entries = fs4.readdirSync(planDirPath, { withFileTypes: true });
-  } catch (_err) {
+    return fs5.readdirSync(dir, { withFileTypes: true });
+  } catch {
     return [];
   }
-  return entries.filter((e) => e.isFile() && PLAN_EXTENSIONS.some((ext) => e.name.endsWith(ext))).flatMap((e) => {
-    const filePath = path4.join(planDirPath, e.name);
-    try {
-      const content = fs4.readFileSync(filePath, "utf8");
-      const id = discoverPlanId(content, filePath);
-      if (id === null) return [];
-      return [{ id, file: filePath, dir: planDirPath, isArchive, name: dirName }];
-    } catch (_err) {
-      return [];
-    }
-  });
 };
+var scanPlanDir = (planDirPath, dirName, isArchive) => entriesOf(planDirPath).filter((e) => e.isFile() && e.name.endsWith(".md")).flatMap((e) => {
+  const filePath = path4.join(planDirPath, e.name);
+  const content = readTextOrNull(filePath);
+  const id = content === null ? null : discoverPlanId(content, filePath);
+  return id === null ? [] : [{ id, file: filePath, dir: planDirPath, isArchive, name: dirName }];
+});
 var getAllPlans = (taskManagerRoot) => {
   const sources = [
     { dir: path4.join(taskManagerRoot, "plans"), isArchive: false },
     { dir: path4.join(taskManagerRoot, "archive"), isArchive: true }
   ];
-  return sources.flatMap(({ dir, isArchive }) => {
-    if (!fs4.existsSync(dir)) return [];
-    let entries;
-    try {
-      entries = fs4.readdirSync(dir, { withFileTypes: true });
-    } catch (_err) {
-      return [];
-    }
-    return entries.filter((e) => e.isDirectory()).flatMap((e) => scanPlanDir(path4.join(dir, e.name), e.name, isArchive));
-  });
+  return sources.flatMap(
+    ({ dir, isArchive }) => entriesOf(dir).filter((e) => e.isDirectory()).flatMap((e) => scanPlanDir(path4.join(dir, e.name), e.name, isArchive))
+  );
 };
 
 // src/skill-scripts/shared/plan-resolve.ts
@@ -3066,18 +3056,6 @@ var _classifyPlanInput = (input, isAbsolute3 = path5.isAbsolute) => {
   const planId = parseInt(candidate, 10);
   return Number.isNaN(planId) ? { kind: "invalid" } : { kind: "id", planId };
 };
-var isValidRootDir = (strikethrooPath) => {
-  try {
-    if (!fs5.existsSync(strikethrooPath)) return false;
-    if (!fs5.lstatSync(strikethrooPath).isDirectory()) return false;
-    const metadataPath = path5.join(strikethrooPath, ".init-metadata.json");
-    if (!fs5.existsSync(metadataPath)) return false;
-    const metadata = JSON.parse(fs5.readFileSync(metadataPath, "utf8"));
-    return typeof metadata === "object" && metadata !== null;
-  } catch (_err) {
-    return false;
-  }
-};
 var checkStandardRootShortcut = (filePath) => {
   const planDir = path5.dirname(filePath);
   const parentDir = path5.dirname(planDir);
@@ -3087,7 +3065,7 @@ var checkStandardRootShortcut = (filePath) => {
   if (path5.basename(possibleRoot) !== "strikethroo") return null;
   const dotAiDir = path5.dirname(possibleRoot);
   if (path5.basename(dotAiDir) !== ".ai") return null;
-  return isValidRootDir(possibleRoot) ? possibleRoot : null;
+  return isStrikethrooRootDir(possibleRoot, false) ? possibleRoot : null;
 };
 var discoverRootForPlanFile = (planFile) => checkStandardRootShortcut(planFile) ?? discoverStrikethrooRoot(path5.dirname(planFile));
 var locateRootForPlanFile = (planFile) => {
@@ -3096,12 +3074,8 @@ var locateRootForPlanFile = (planFile) => {
   return root;
 };
 var resolveByPath = (absolutePath) => {
-  let content;
-  try {
-    content = fs5.readFileSync(absolutePath, "utf8");
-  } catch (_err) {
-    return null;
-  }
+  const content = readTextOrNull(absolutePath);
+  if (content === null) return null;
   const planId = discoverPlanId(content, absolutePath);
   if (planId === null) return null;
   const tmRoot = locateRootForPlanFile(absolutePath);
@@ -3142,11 +3116,11 @@ var resolvePlan = (input, startPath = process.cwd()) => {
 };
 
 // src/skill-scripts/shared/harness-availability.ts
-var import_crypto2 = require("crypto");
-var import_child_process3 = require("child_process");
-var fs8 = __toESM(require("fs"));
+var import_crypto3 = require("crypto");
+var import_child_process4 = require("child_process");
+var fs9 = __toESM(require("fs"));
 var os = __toESM(require("os"));
-var path8 = __toESM(require("path"));
+var path9 = __toESM(require("path"));
 
 // src/skill-scripts/shared/harness-configuration.ts
 var import_crypto = require("crypto");
@@ -3154,15 +3128,7 @@ var fs6 = __toESM(require("fs"));
 var path6 = __toESM(require("path"));
 var HARNESS_CONFIGURATION_SECTION = "harnesses";
 var HARNESS_CONFIGURATION_NORMALIZATION_VERSION = 1;
-var isPlainObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var hashHarnessCliArgs = (harness, cliArgs, normalizationVersion = HARNESS_CONFIGURATION_NORMALIZATION_VERSION) => (0, import_crypto.createHash)("sha256").update(
-  JSON.stringify({
-    schema: normalizationVersion,
-    harness,
-    cliArgs
-  }),
-  "utf8"
-).digest("hex");
+var hashHarnessCliArgs = (harness, cliArgs, normalizationVersion = HARNESS_CONFIGURATION_NORMALIZATION_VERSION) => (0, import_crypto.createHash)("sha256").update(JSON.stringify({ schema: normalizationVersion, harness, cliArgs }), "utf8").digest("hex");
 var normalizeInvocation = (harness, cliArgs) => {
   const immutableArgs = Object.freeze([...cliArgs]);
   return Object.freeze({
@@ -3177,12 +3143,12 @@ var emptyConfiguration = () => Object.freeze(
 );
 var validateHarnessEntry = (harness, raw, errors) => {
   const entryPath = `config.yaml ${HARNESS_CONFIGURATION_SECTION}.${harness}`;
-  if (!isPlainObject4(raw)) {
+  if (!isObjectRecord(raw)) {
     errors.push(`${entryPath} must be a mapping.`);
     return null;
   }
-  for (const key of Object.keys(raw)) {
-    if (key !== "cli_args") errors.push(`${entryPath}.${key} is not supported.`);
+  for (const key of unknownKeys(raw, ["cli_args"])) {
+    errors.push(`${entryPath}.${key} is not supported.`);
   }
   if (!("cli_args" in raw)) return normalizeInvocation(harness, []);
   if (!Array.isArray(raw.cli_args)) {
@@ -3213,12 +3179,7 @@ var loadHarnessConfiguration = (strikethrooRoot) => {
     if (error.code === "ENOENT") {
       return { kind: "config", config: emptyConfiguration() };
     }
-    return {
-      kind: "invalid",
-      errors: [
-        `config.yaml could not be read: ${error instanceof Error ? error.message : String(error)}`
-      ]
-    };
+    return { kind: "invalid", errors: [`config.yaml could not be read: ${errorMessage(error)}`] };
   }
   const parsed = parseWorkspaceConfiguration(contents);
   if (parsed.kind === "invalid") return { kind: "invalid", errors: [parsed.detail] };
@@ -3226,14 +3187,14 @@ var loadHarnessConfiguration = (strikethrooRoot) => {
   if (document === null || document === void 0) {
     return { kind: "config", config: emptyConfiguration() };
   }
-  if (!isPlainObject4(document)) {
+  if (!isObjectRecord(document)) {
     return { kind: "invalid", errors: ["config.yaml must be a YAML mapping."] };
   }
   const section = document[HARNESS_CONFIGURATION_SECTION];
   if (section === null || section === void 0) {
     return { kind: "config", config: emptyConfiguration() };
   }
-  if (!isPlainObject4(section)) {
+  if (!isObjectRecord(section)) {
     return {
       kind: "invalid",
       errors: [`config.yaml ${HARNESS_CONFIGURATION_SECTION} must be a YAML mapping.`]
@@ -3366,11 +3327,7 @@ var REVIEW_SESSION_POLICIES = Object.freeze({
     sessionEnvironment: ["OPENCODE_SESSION_ID"]
   }
 });
-var policyKeys = Object.keys(REVIEW_SESSION_POLICIES).sort();
-var harnessKeys = [...SUPPORTED_HARNESSES].sort();
-if (policyKeys.join("\0") !== harnessKeys.join("\0")) {
-  throw new Error("Review session policy registry does not cover SUPPORTED_HARNESSES exactly.");
-}
+assertCoversHarnesses(REVIEW_SESSION_POLICIES, "Review session policy");
 var REVIEW_SESSION_ENVIRONMENT = new Set(
   SUPPORTED_HARNESSES.flatMap((harness) => REVIEW_SESSION_POLICIES[harness].sessionEnvironment)
 );
@@ -3428,7 +3385,7 @@ var EXTERNAL_HARNESS_ADAPTERS = {
     "-"
   ]),
   cursor: adapter("cursor-agent", ["status"], ["--print"], (request) => modelArgv(request.model)),
-  // Gemini and Copilot require an empty prompt argument; content travels on stdin.
+  // Gemini and Copilot require an empty prompt argument.
   gemini: adapter(
     "gemini",
     ["auth", "status"],
@@ -3442,29 +3399,24 @@ var EXTERNAL_HARNESS_ADAPTERS = {
     "-"
   ])
 };
-var adapterKeys = Object.keys(EXTERNAL_HARNESS_ADAPTERS).sort();
-var harnessKeys2 = [...SUPPORTED_HARNESSES].sort();
-if (adapterKeys.join("\0") !== harnessKeys2.join("\0")) {
-  throw new Error("External harness adapter registry does not cover SUPPORTED_HARNESSES exactly.");
-}
-var reviewCommandRequest = (request) => ({
-  cliArgs: request.cliArgs ?? [],
-  freshSessionArgv: REVIEW_SESSION_POLICIES[request.harness].freshSessionArgv,
-  workspace: request.workspace,
-  prompt: request.prompt
-});
+assertCoversHarnesses(EXTERNAL_HARNESS_ADAPTERS, "External harness adapter");
 var buildReviewCommand = (request) => {
   const cleanSession = validateReviewCliArgs(request.harness, request.cliArgs ?? []);
   if (!cleanSession.ok) throw new Error(cleanSession.detail);
   return {
-    ...EXTERNAL_HARNESS_ADAPTERS[request.harness].buildCommand(reviewCommandRequest(request)),
+    ...EXTERNAL_HARNESS_ADAPTERS[request.harness].buildCommand({
+      cliArgs: request.cliArgs ?? [],
+      freshSessionArgv: REVIEW_SESSION_POLICIES[request.harness].freshSessionArgv,
+      workspace: request.workspace,
+      prompt: request.prompt
+    }),
     env: buildReviewEnvironment()
   };
 };
 var CAPTURED_STDOUT_LIMIT = 262144;
 var AUTHENTICATION_TIMEOUT_MS = 3e4;
-var runProcess = (executable, argv, cwd, stdin, outputMode = "ignore", timeoutMs, env) => new Promise((resolve5, reject) => {
-  let settled = false;
+var runProcess = (command, outputMode, timeoutMs) => new Promise((resolve5, reject) => {
+  const { executable, argv, cwd, stdin, env } = command;
   const child = (0, import_child_process2.spawn)(executable, argv, {
     cwd,
     shell: false,
@@ -3475,42 +3427,38 @@ var runProcess = (executable, argv, cwd, stdin, outputMode = "ignore", timeoutMs
       outputMode === "ignore" ? "ignore" : "inherit"
     ]
   });
-  const timer = timeoutMs === void 0 ? void 0 : setTimeout(() => {
-    if (settled) return;
-    settled = true;
-    child.kill("SIGKILL");
-    resolve5({ exitCode: 1, timedOut: true });
-  }, timeoutMs);
-  const settle = (outcome2) => {
+  let settled = false;
+  let timer;
+  const finish = (complete) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    resolve5(outcome2);
+    complete();
   };
-  const fail2 = (error) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    reject(error);
-  };
+  const fail2 = (error) => finish(() => reject(error));
+  if (timeoutMs !== void 0) {
+    timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(() => resolve5({ exitCode: 1, timedOut: true }));
+    }, timeoutMs);
+  }
   let captured = "";
   if (outputMode === "capture") {
     child.stdout.setEncoding("utf8");
     child.stdout.once("error", fail2);
     child.stdout.on("data", (chunk) => {
       process.stderr.write(chunk);
-      captured += chunk;
-      if (captured.length > CAPTURED_STDOUT_LIMIT) {
-        captured = captured.slice(captured.length - CAPTURED_STDOUT_LIMIT);
-      }
+      captured = (captured + chunk).slice(-CAPTURED_STDOUT_LIMIT);
     });
   }
   child.once("error", fail2);
   child.once("close", (code) => {
-    settle({
-      exitCode: code ?? 1,
-      ...outputMode === "capture" ? { stdout: captured } : {}
-    });
+    finish(
+      () => resolve5({
+        exitCode: code ?? 1,
+        ...outputMode === "capture" ? { stdout: captured } : {}
+      })
+    );
   });
   if (stdin !== void 0) {
     child.stdin.once("error", fail2);
@@ -3525,13 +3473,14 @@ var authenticateHarness = async (commandSpec, adapter2, timeoutMs = AUTHENTICATI
   const executable = commandSpec.executable;
   try {
     const result = await runProcess(
-      executable,
-      adapter2.authenticationArgv(),
-      commandSpec.cwd,
-      void 0,
+      {
+        executable,
+        argv: adapter2.authenticationArgv(),
+        cwd: commandSpec.cwd,
+        env: commandSpec.env
+      },
       "ignore",
-      timeoutMs,
-      commandSpec.env
+      timeoutMs
     );
     if (result.timedOut === true) {
       return {
@@ -3554,27 +3503,11 @@ var authenticateHarness = async (commandSpec, adapter2, timeoutMs = AUTHENTICATI
 var dependencies = {
   executableExists: executableResolves,
   authenticate: authenticateHarness,
-  launch: (commandSpec, options) => runProcess(
-    commandSpec.executable,
-    commandSpec.argv,
-    commandSpec.cwd,
-    commandSpec.stdin,
-    options?.captureStdout === true ? "capture" : "inherit",
-    void 0,
-    commandSpec.env
-  )
+  launch: (commandSpec, options) => runProcess(commandSpec, options?.captureStdout === true ? "capture" : "inherit")
 };
-var errorMessage = (error) => error instanceof Error ? error.message : String(error);
 var dispatch = async (harness, reasoningEffort, buildCommand, overrides, label, captureStdout = false) => {
   const active = { ...dependencies, ...overrides };
   const adapter2 = EXTERNAL_HARNESS_ADAPTERS[harness];
-  if (!adapter2) {
-    return {
-      kind: "fallback",
-      reason: "adapter-unavailable",
-      detail: `No adapter is registered for ${harness}.`
-    };
-  }
   if (reasoningEffort !== void 0 && (harness === "cursor" || harness === "gemini" || harness === "copilot")) {
     return {
       kind: "fallback",
@@ -3625,25 +3558,361 @@ var dispatchReview = async (request, overrides = {}) => {
   );
 };
 
+// src/skill-scripts/shared/model-aliases.ts
+var import_child_process3 = require("child_process");
+var import_crypto2 = require("crypto");
+var fs8 = __toESM(require("fs"));
+var path8 = __toESM(require("path"));
+var MODEL_MAP_SOURCES = /* @__PURE__ */ new Set([
+  "list",
+  "knowledge",
+  "none"
+]);
+var NATIVE_ALIAS_HARNESSES = /* @__PURE__ */ new Set(["claude"]);
+var MODEL_MAP_FILE = "strikethroo-models.json";
+var MODEL_MAP_VERSION = 5;
+var MAX_MODEL_MAP_BYTES = 256 * 1024;
+var MAX_LISTED_MODELS = 2e3;
+var DIRECT_MODEL_LIST_TIMEOUT_MS = 1e4;
+var DIRECT_MODEL_LIST_MAX_BYTES = 16 * 1024 * 1024;
+var MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+=,[\]-]{0,199}$/;
+var ESC = String.fromCharCode(27);
+var BEL = String.fromCharCode(7);
+var ANSI_ESCAPE_PATTERN = new RegExp(
+  `${ESC}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\))`,
+  "g"
+);
+var CURSOR_MODEL_LINE_PATTERN = /^\s*(\S+)\s+-\s+\S/;
+var NUMERIC_VERSION_TOKEN = /^\d+(?:\.\d+)*$/;
+var FOUR_DIGIT_YEAR_TOKEN = /^\d{4,}$/;
+var isVersionToken = (token) => NUMERIC_VERSION_TOKEN.test(token) && !FOUR_DIGIT_YEAR_TOKEN.test(token);
+var modelRequestKey = (request) => JSON.stringify([request.model, request.reasoningEffort ?? null]);
+var mergeModelRequests = (...groups) => {
+  const requests = /* @__PURE__ */ new Map();
+  for (const request of groups.flat()) requests.set(modelRequestKey(request), request);
+  return [...requests.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, request]) => request);
+};
+var modelRequestsHash = (requests) => (0, import_crypto2.createHash)("sha256").update(JSON.stringify({ version: MODEL_MAP_VERSION, requests: requests.map(modelRequestKey) })).digest("hex");
+var modelMappingPrompt = (harness, requests) => [
+  "",
+  DIRECT_MODEL_LISTERS[harness] === void 0 ? "Then run the command your harness provides to list the models you can use, such as its model-list subcommand or flag. Do not guess the list." : `Then run \`${DIRECT_MODEL_LISTERS[harness].command}\` to list the models you can use. If that command fails, find the model-list command your harness provides. Do not guess the list.`,
+  `Create ${MODEL_MAP_FILE} in the current workspace with JSON of this exact shape:`,
+  '{"listCommand": "<the command you ran>", "models": ["<every model id it printed>"], "aliases": {"<request number>": "<one id from models>"}}',
+  'Map each request below to exactly one id from "models". A request names an exact id or a model family. For a family, choose the newest version in that family. When the ids encode a reasoning effort, choose the id with the requested effort, or with the effort the name ends with, such as "-xhigh". Leave out a request you cannot map.',
+  'If you cannot list the models, set "listCommand" to "" and "models" to [], and map each request from what you know about the model ids your harness accepts. Map an exact id to itself. Leave out a request you are not sure of.',
+  "Requests:",
+  ...requests.map(
+    (request, index) => `${index + 1}: ${JSON.stringify(request.model)}` + (request.reasoningEffort === void 0 ? "" : `, reasoning effort ${JSON.stringify(request.reasoningEffort)}`)
+  ),
+  ""
+].join("\n");
+var isModelId = (value) => typeof value === "string" && MODEL_ID_PATTERN.test(value);
+var extractModelId = (entry) => {
+  if (typeof entry === "string") return entry;
+  if (isObjectRecord(entry)) return entry.slug ?? entry.id;
+  return void 0;
+};
+var NO_ANSWER = { source: "none", resolved: {} };
+var parseCodexModelsOutput = (stdout) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const rawModels = Array.isArray(parsed) ? parsed : isObjectRecord(parsed) && Array.isArray(parsed.models) ? parsed.models : null;
+  if (!rawModels) return null;
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of rawModels.slice(0, MAX_LISTED_MODELS)) {
+    const id = extractModelId(item);
+    if (!isModelId(id) || seen.has(id)) continue;
+    seen.add(id);
+    const visible = isObjectRecord(item) ? item.visibility !== "hide" : true;
+    const priority = isObjectRecord(item) && typeof item.priority === "number" && Number.isFinite(item.priority) ? item.priority : void 0;
+    entries.push(priority === void 0 ? { id, visible } : { id, visible, priority });
+  }
+  return entries.length > 0 ? entries : null;
+};
+var parseCursorModelsOutput = (stdout) => {
+  const clean = stdout.replace(ANSI_ESCAPE_PATTERN, "");
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const line of clean.split(/\r?\n/)) {
+    const match = CURSOR_MODEL_LINE_PATTERN.exec(line);
+    if (!match) continue;
+    const id = match[1];
+    if (!isModelId(id) || seen.has(id)) continue;
+    seen.add(id);
+    entries.push({ id, visible: true });
+    if (entries.length >= MAX_LISTED_MODELS) break;
+  }
+  return entries.length > 0 ? entries : null;
+};
+var DIRECT_MODEL_LISTERS = {
+  codex: {
+    command: "codex debug models",
+    argv: ["debug", "models"],
+    parse: parseCodexModelsOutput
+  },
+  cursor: {
+    command: "cursor-agent --list-models",
+    argv: ["--list-models"],
+    parse: parseCursorModelsOutput
+  }
+};
+var listHarnessModels = (harness, executable, options = {}) => {
+  if (NATIVE_ALIAS_HARNESSES.has(harness)) return Promise.resolve(null);
+  const spec = DIRECT_MODEL_LISTERS[harness];
+  if (!spec) return Promise.resolve(null);
+  const timeoutMs = options.timeoutMs ?? DIRECT_MODEL_LIST_TIMEOUT_MS;
+  return new Promise((resolve5) => {
+    let settled = false;
+    let totalBytes = 0;
+    const chunks = [];
+    const child = (0, import_child_process3.spawn)(executable, [...spec.argv], {
+      ...options.cwd ? { cwd: options.cwd } : {},
+      shell: false,
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve5(result);
+    };
+    const abort = () => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      finish(null);
+    };
+    const timer = setTimeout(abort, timeoutMs);
+    child.stdout?.on("data", (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > DIRECT_MODEL_LIST_MAX_BYTES) {
+        abort();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.once("error", () => finish(null));
+    child.once("close", (code) => {
+      finish(code === 0 ? spec.parse(Buffer.concat(chunks).toString("utf8")) : null);
+    });
+  });
+};
+var parseModelFamily = (id) => {
+  const slash = id.lastIndexOf("/");
+  const prefix = slash === -1 ? "" : id.slice(0, slash + 1);
+  const rest = slash === -1 ? id : id.slice(slash + 1);
+  const bracketIndex = rest.indexOf("[");
+  const base = bracketIndex === -1 ? rest : rest.slice(0, bracketIndex);
+  const bracket = bracketIndex === -1 ? "" : rest.slice(bracketIndex);
+  const tokens = base.split("-");
+  const versionStart = tokens.findIndex((token, index) => index >= 1 && isVersionToken(token));
+  if (versionStart === -1) {
+    return { family: id.toLowerCase(), version: null };
+  }
+  const version = [];
+  let versionEnd = versionStart;
+  while (versionEnd < tokens.length && isVersionToken(tokens[versionEnd])) {
+    for (const part of tokens[versionEnd].split(".")) {
+      version.push(Number.parseInt(part, 10));
+    }
+    versionEnd += 1;
+  }
+  const familyTokens = [...tokens.slice(0, versionStart), ...tokens.slice(versionEnd)];
+  return {
+    family: `${prefix}${familyTokens.join("-")}${bracket}`.toLowerCase(),
+    version
+  };
+};
+var compareVersions = (a, b) => {
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+};
+var matchModelFromList = (entries, request) => {
+  const exact = entries.find((entry) => entry.id === request.model);
+  if (exact) return exact.id;
+  const lowerModel = request.model.toLowerCase();
+  const caseInsensitiveExact = entries.find((entry) => entry.visible && entry.id.toLowerCase() === lowerModel) ?? entries.find((entry) => entry.id.toLowerCase() === lowerModel);
+  if (caseInsensitiveExact) return caseInsensitiveExact.id;
+  if (parseModelFamily(request.model).version !== null) return void 0;
+  const indexed = entries.map((entry, order) => ({
+    entry,
+    order,
+    parsed: parseModelFamily(entry.id)
+  }));
+  const pickBestForFamily = (targetFamily) => {
+    const matches = indexed.filter(
+      (item) => item.parsed.version !== null && item.parsed.family === targetFamily
+    );
+    if (matches.length === 0) return void 0;
+    const pool = matches.some((item) => item.entry.visible) ? matches.filter((item) => item.entry.visible) : matches;
+    pool.sort((a, b) => {
+      const versionDiff = compareVersions(b.parsed.version, a.parsed.version);
+      if (versionDiff !== 0) return versionDiff;
+      const priorityA = a.entry.priority ?? Number.POSITIVE_INFINITY;
+      const priorityB = b.entry.priority ?? Number.POSITIVE_INFINITY;
+      if (priorityA !== priorityB) return priorityA - priorityB;
+      return a.order - b.order;
+    });
+    return pool[0].entry.id;
+  };
+  if (request.reasoningEffort !== void 0) {
+    const withEffort = pickBestForFamily(`${lowerModel}-${request.reasoningEffort.toLowerCase()}`);
+    if (withEffort !== void 0) return withEffort;
+  }
+  return pickBestForFamily(lowerModel);
+};
+var resolveModelsFromList = (entries, requests) => {
+  const resolved = {};
+  for (const request of requests) {
+    const matched = matchModelFromList(entries, request);
+    if (matched !== void 0) resolved[modelRequestKey(request)] = matched;
+  }
+  return { source: "list", resolved };
+};
+var parseModelMapping = (content, requests) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return NO_ANSWER;
+  }
+  if (!isObjectRecord(parsed)) return NO_ANSWER;
+  const models = Array.isArray(parsed.models) ? parsed.models : [];
+  const listed = new Set(models.slice(0, MAX_LISTED_MODELS).map(extractModelId).filter(isModelId));
+  const aliases = isObjectRecord(parsed.aliases) ? parsed.aliases : {};
+  const fromList = listed.size > 0;
+  const resolved = {};
+  requests.forEach((request, index) => {
+    const indexedAlias = aliases[String(index + 1)];
+    const unique = requests.filter((other) => other.model === request.model).length === 1;
+    const namedAlias = indexedAlias === void 0 && unique ? aliases[request.model] : void 0;
+    const candidate = listed.has(request.model) ? request.model : indexedAlias ?? namedAlias;
+    if (isModelId(candidate) && (!fromList || listed.has(candidate))) {
+      resolved[modelRequestKey(request)] = candidate;
+    }
+  });
+  return { source: fromList ? "list" : "knowledge", resolved };
+};
+var readModelMapping = (workspace, requests) => {
+  const target = path8.join(workspace, MODEL_MAP_FILE);
+  try {
+    const stats = fs8.lstatSync(target);
+    if (!stats.isFile() || stats.size > MAX_MODEL_MAP_BYTES) return NO_ANSWER;
+    return parseModelMapping(fs8.readFileSync(target, "utf8"), requests);
+  } catch {
+    return NO_ANSWER;
+  }
+};
+var isModelMap = (value) => isObjectRecord(value) && MODEL_MAP_SOURCES.has(value.source) && isObjectRecord(value.resolved) && Object.values(value.resolved).every(isModelId);
+var resolveModel = (harness, map, request) => {
+  if (NATIVE_ALIAS_HARNESSES.has(harness) || map === void 0) {
+    return { kind: "pass-through", model: request.model };
+  }
+  const model = map.resolved[modelRequestKey(request)];
+  if (model !== void 0) return { kind: "resolved", model, verified: map.source === "list" };
+  if (map.source !== "list") return { kind: "pass-through", model: request.model };
+  return {
+    kind: "unresolved",
+    detail: `model "${request.model}" is not in the ${harness} model list and could not be mapped`
+  };
+};
+
+// src/skill-scripts/shared/cli-args-models.ts
+var MODEL_OPTION_SYNTAX = {
+  claude: { flags: ["--model"], configFlags: [] },
+  codex: { flags: ["--model", "-m"], configFlags: ["--config", "-c"] },
+  cursor: { flags: ["--model"], configFlags: [] },
+  gemini: { flags: ["--model", "-m"], configFlags: [] },
+  copilot: { flags: ["--model"], configFlags: [] },
+  opencode: { flags: ["--model", "-m"], configFlags: [] }
+};
+var MODEL_SETTING_PATTERN = /^model\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))$/;
+var parseSetting = (value) => {
+  const match = MODEL_SETTING_PATTERN.exec(value);
+  if (!match) return void 0;
+  const quote = match[1] !== void 0 ? '"' : match[2] !== void 0 ? "'" : "";
+  return {
+    model: match[1] ?? match[2] ?? match[3],
+    render: (model) => `model=${quote}${model}${quote}`
+  };
+};
+var optionAt = (syntax, cliArgs, index) => {
+  const element = cliArgs[index];
+  const equals = element.startsWith("--") ? element.indexOf("=") : -1;
+  const [flag, value, span] = equals === -1 ? [element, cliArgs[index + 1], 2] : [element.slice(0, equals), element.slice(equals + 1), 1];
+  if (value === void 0) return void 0;
+  const elements = (rendered) => span === 2 ? [flag, rendered] : [`${flag}=${rendered}`];
+  if (syntax.flags.includes(flag)) {
+    return { start: index, span, model: value, render: (model) => elements(model) };
+  }
+  const setting = syntax.configFlags.includes(flag) ? parseSetting(value) : void 0;
+  return setting ? { start: index, span, model: setting.model, render: (model) => elements(setting.render(model)) } : void 0;
+};
+var findModelOptions = (harness, cliArgs) => {
+  const syntax = MODEL_OPTION_SYNTAX[harness];
+  const options = [];
+  for (let index = 0; index < cliArgs.length; index += 1) {
+    const option = optionAt(syntax, cliArgs, index);
+    if (!option) continue;
+    if (isModelId(option.model)) options.push(option);
+    index += option.span - 1;
+  }
+  return options;
+};
+var rewrite = (cliArgs, options, replace) => {
+  const result = [];
+  let index = 0;
+  for (const option of options) {
+    result.push(...cliArgs.slice(index, option.start), ...replace(option));
+    index = option.start + option.span;
+  }
+  result.push(...cliArgs.slice(index));
+  return result;
+};
+var cliArgsModelRequests = (harness, cliArgs) => NATIVE_ALIAS_HARNESSES.has(harness) ? [] : findModelOptions(harness, cliArgs).map((option) => ({ model: option.model }));
+var withoutModelOptions = (harness, cliArgs) => NATIVE_ALIAS_HARNESSES.has(harness) ? [...cliArgs] : rewrite(cliArgs, findModelOptions(harness, cliArgs), () => []);
+var resolveCliArgs = (harness, cliArgs, map) => {
+  if (NATIVE_ALIAS_HARNESSES.has(harness)) {
+    return { kind: "resolved", cliArgs: [...cliArgs], verified: true };
+  }
+  const options = findModelOptions(harness, cliArgs);
+  const models = [];
+  let verified = true;
+  for (const option of options) {
+    const resolution = resolveModel(harness, map, { model: option.model });
+    if (resolution.kind === "unresolved") {
+      return {
+        kind: "unresolved",
+        detail: `harnesses.${harness}.cli_args: ${resolution.detail}`
+      };
+    }
+    if (resolution.kind === "resolved" && !resolution.verified) verified = false;
+    models.push(resolution.model);
+  }
+  let next = 0;
+  return {
+    kind: "resolved",
+    cliArgs: rewrite(cliArgs, options, (option) => option.render(models[next++])),
+    verified
+  };
+};
+
 // src/skill-scripts/shared/harness-availability.ts
-var AVAILABILITY_REGISTRY_VERSION = 5;
+var AVAILABILITY_REGISTRY_VERSION = 8;
 var AVAILABLE_TTL_MS = 30 * 60 * 1e3;
 var UNAVAILABLE_TTL_MS = 5 * 60 * 1e3;
 var PROBE_TIMEOUT_MS = 2e4;
-var AVAILABILITY_CACHE_RELATIVE_PATH = path8.join("runtime", "harness-availability.json");
+var MODEL_MAPPING_PROBE_TIMEOUT_MS = 9e4;
+var AVAILABILITY_CACHE_RELATIVE_PATH = path9.join("runtime", "harness-availability.json");
 var CACHE_VERSION = 2;
-var availabilityDefinition = (harness) => {
-  const adapter2 = EXTERNAL_HARNESS_ADAPTERS[harness];
-  return {
-    executable: adapter2.executable,
-    buildCommand: (cwd, cliArgs, prompt) => adapter2.buildCommand({ cliArgs, workspace: cwd, prompt })
-  };
-};
-var HARNESS_AVAILABILITY_REGISTRY = Object.freeze(
-  Object.fromEntries(
-    SUPPORTED_HARNESSES.map((harness) => [harness, availabilityDefinition(harness)])
-  )
-);
 var runProbe = (command, timeoutMs) => new Promise((resolve5) => {
   let stdout = "";
   let stderr = "";
@@ -3654,7 +3923,7 @@ var runProbe = (command, timeoutMs) => new Promise((resolve5) => {
     settled = true;
     resolve5(result);
   };
-  const child = (0, import_child_process3.spawn)(command.executable, command.argv, {
+  const child = (0, import_child_process4.spawn)(command.executable, command.argv, {
     cwd: command.cwd,
     shell: false,
     ...command.env ? { env: command.env } : {},
@@ -3686,8 +3955,8 @@ var runProbe = (command, timeoutMs) => new Promise((resolve5) => {
   child.stdin?.on("error", () => void 0);
   child.stdin?.end(command.stdin);
 });
-var probeFailureReason = (probe) => {
-  const reason = probe.timedOut ? `Harness readiness check timed out after ${PROBE_TIMEOUT_MS} ms.` : probe.error ? `Harness readiness check could not launch: ${probe.error}` : probe.exitCode !== 0 ? `Harness readiness check exited ${probe.exitCode}.` : "Harness exited 0 but did not create the required readiness file with the expected content.";
+var probeFailureReason = (probe, timeoutMs) => {
+  const reason = probe.timedOut ? `Harness readiness check timed out after ${timeoutMs} ms.` : probe.error ? `Harness readiness check could not launch: ${probe.error}` : probe.exitCode !== 0 ? `Harness readiness check exited ${probe.exitCode}.` : "Harness exited 0 but did not create the required readiness file with the expected content.";
   const diagnostics = [
     probe.stderr?.trim() ? `stderr: ${probe.stderr.trim().slice(-4096)}` : "",
     probe.stdout?.trim() ? `stdout: ${probe.stdout.trim().slice(-4096)}` : ""
@@ -3697,47 +3966,43 @@ var probeFailureReason = (probe) => {
 var defaultDependencies = {
   now: Date.now,
   resolveExecutable: resolveExecutablePath,
-  runProbe
+  runProbe,
+  listModels: (harness, executable, cwd) => listHarnessModels(harness, executable, { cwd })
 };
 var isHarness = (value) => typeof value === "string" && SUPPORTED_HARNESSES.includes(value);
-var isCacheEntry = (value) => {
-  if (!value || typeof value !== "object") return false;
-  const entry = value;
-  return typeof entry.key === "string" && isHarness(entry.harness) && typeof entry.available === "boolean" && typeof entry.observedAt === "number" && Number.isFinite(entry.observedAt) && typeof entry.expiresAt === "number" && Number.isFinite(entry.expiresAt) && typeof entry.reason === "string";
-};
+var isCacheEntry = (entry) => isObjectRecord(entry) && typeof entry.key === "string" && isHarness(entry.harness) && typeof entry.available === "boolean" && typeof entry.observedAt === "number" && Number.isFinite(entry.observedAt) && typeof entry.expiresAt === "number" && Number.isFinite(entry.expiresAt) && typeof entry.reason === "string" && (entry.models === void 0 || isModelMap(entry.models));
 var emptyCache = () => ({ version: CACHE_VERSION, entries: [] });
 var readCache = (cachePath) => {
   try {
-    const parsed = JSON.parse(fs8.readFileSync(cachePath, "utf8"));
-    if (!parsed || typeof parsed !== "object") return emptyCache();
-    const record = parsed;
-    if (record.version !== CACHE_VERSION || !Array.isArray(record.entries)) return emptyCache();
-    return { version: CACHE_VERSION, entries: record.entries.filter(isCacheEntry) };
+    const parsed = JSON.parse(fs9.readFileSync(cachePath, "utf8"));
+    if (!isObjectRecord(parsed) || parsed.version !== CACHE_VERSION) return emptyCache();
+    if (!Array.isArray(parsed.entries)) return emptyCache();
+    return { version: CACHE_VERSION, entries: parsed.entries.filter(isCacheEntry) };
   } catch {
     return emptyCache();
   }
 };
 var writeCache = (cachePath, entry) => {
-  fs8.mkdirSync(path8.dirname(cachePath), { recursive: true });
+  fs9.mkdirSync(path9.dirname(cachePath), { recursive: true });
   const cache = readCache(cachePath);
   const existingIndex = cache.entries.findIndex((candidate) => candidate.key === entry.key);
   if (existingIndex === -1) cache.entries.push(entry);
   else if (cache.entries[existingIndex].observedAt <= entry.observedAt) {
     cache.entries[existingIndex] = entry;
   }
-  const temporary = `${cachePath}.${process.pid}.${(0, import_crypto2.randomUUID)()}.tmp`;
+  const temporary = `${cachePath}.${process.pid}.${(0, import_crypto3.randomUUID)()}.tmp`;
   try {
-    fs8.writeFileSync(temporary, `${JSON.stringify(cache, null, 2)}
+    fs9.writeFileSync(temporary, `${JSON.stringify(cache, null, 2)}
 `, { mode: 384 });
-    fs8.renameSync(temporary, cachePath);
+    fs9.renameSync(temporary, cachePath);
   } finally {
     try {
-      fs8.unlinkSync(temporary);
+      fs9.unlinkSync(temporary);
     } catch {
     }
   }
 };
-var cacheKey = (harness, executableIdentity, invocation, purpose) => (0, import_crypto2.createHash)("sha256").update(
+var cacheKey = (harness, executableIdentity, invocation, purpose, modelRequests) => (0, import_crypto3.createHash)("sha256").update(
   JSON.stringify({
     harness,
     executableIdentity,
@@ -3745,36 +4010,34 @@ var cacheKey = (harness, executableIdentity, invocation, purpose) => (0, import_
     normalizationVersion: HARNESS_CONFIGURATION_NORMALIZATION_VERSION,
     probeRegistryVersion: AVAILABILITY_REGISTRY_VERSION,
     purpose,
-    ...purpose === "review" ? { reviewSessionPolicyVersion: REVIEW_SESSION_POLICY_VERSION } : {}
+    ...purpose === "review" ? { reviewSessionPolicyVersion: REVIEW_SESSION_POLICY_VERSION } : {},
+    ...modelRequests.length > 0 ? { modelRequests: modelRequestsHash(modelRequests) } : {}
   })
 ).digest("hex");
-var readinessEvidence = () => {
-  const nonce = (0, import_crypto2.randomUUID)();
-  return {
-    file: "strikethroo-readiness.txt",
-    content: `strikethroo-readiness:${nonce}
+var readinessEvidence = () => ({
+  file: "strikethroo-readiness.txt",
+  content: `strikethroo-readiness:${(0, import_crypto3.randomUUID)()}
 `
-  };
-};
+});
 var readinessPrompt = (evidence) => `Run a shell command that creates ${evidence.file} in the current workspace with the exact UTF-8 content ${JSON.stringify(evidence.content)}. Do not use a file editing tool.
 STRIKETHROO_READINESS=${JSON.stringify(evidence)}
 `;
 var initializeProbeWorkspace = () => {
-  const workspace = fs8.mkdtempSync(path8.join(os.tmpdir(), "strikethroo-harness-probe-"));
-  const initialized = (0, import_child_process3.spawnSync)("git", ["init", "--quiet"], {
+  const workspace = fs9.mkdtempSync(path9.join(os.tmpdir(), "strikethroo-harness-probe-"));
+  const initialized = (0, import_child_process4.spawnSync)("git", ["init", "--quiet"], {
     cwd: workspace,
     shell: false,
     stdio: "ignore",
     timeout: 5e3
   });
   if (initialized.status === 0 && !initialized.error) return workspace;
-  fs8.rmSync(workspace, { recursive: true, force: true });
+  fs9.rmSync(workspace, { recursive: true, force: true });
   return void 0;
 };
 var hasReadinessEvidence = (workspace, evidence) => {
-  const target = path8.join(workspace, evidence.file);
+  const target = path9.join(workspace, evidence.file);
   try {
-    return fs8.lstatSync(target).isFile() && fs8.readFileSync(target, "utf8") === evidence.content;
+    return fs9.lstatSync(target).isFile() && fs9.readFileSync(target, "utf8") === evidence.content;
   } catch {
     return false;
   }
@@ -3787,11 +4050,6 @@ var outcome = (harness, available, now, reason) => ({
   reason,
   source: "probe"
 });
-var invocationFor = (request, harness) => {
-  if (request.invocation) return request.invocation;
-  const loaded = loadHarnessConfiguration(request.strikethrooRoot);
-  return loaded.kind === "config" ? loaded.config[harness] : void 0;
-};
 var checkHarnessAvailability = async (request, overrides = {}) => {
   const active = { ...defaultDependencies, ...overrides };
   const now = active.now();
@@ -3814,23 +4072,26 @@ var checkHarnessAvailability = async (request, overrides = {}) => {
     ) : bypass(request.currentHarness);
   }
   if (purpose === "task" && harness === request.currentHarness) return bypass(harness);
-  const invocation = invocationFor(request, harness);
-  if (!invocation) return outcome(harness, false, now, "Harness configuration is invalid.");
+  const { invocation } = request;
   if (purpose === "review") {
     const cleanSession = validateReviewCliArgs(harness, invocation.cliArgs);
     if (!cleanSession.ok) return outcome(harness, false, now, cleanSession.detail);
   }
-  const definition = HARNESS_AVAILABILITY_REGISTRY[harness];
-  const executableIdentity = active.resolveExecutable(definition.executable);
+  const adapter2 = EXTERNAL_HARNESS_ADAPTERS[harness];
+  const executableIdentity = active.resolveExecutable(adapter2.executable);
   if (!executableIdentity)
     return outcome(
       harness,
       false,
       now,
-      `Harness executable '${definition.executable}' was not found on PATH.`
+      `Harness executable '${adapter2.executable}' was not found on PATH.`
     );
-  const key = cacheKey(harness, executableIdentity, invocation, purpose);
-  const cachePath = path8.join(request.strikethrooRoot, AVAILABILITY_CACHE_RELATIVE_PATH);
+  const modelRequests = mergeModelRequests(
+    purpose === "task" ? [...request.modelRequests ?? []] : [],
+    cliArgsModelRequests(harness, invocation.cliArgs)
+  );
+  const key = cacheKey(harness, executableIdentity, invocation, purpose, modelRequests);
+  const cachePath = path9.join(request.strikethrooRoot, AVAILABILITY_CACHE_RELATIVE_PATH);
   const cached = readCache(cachePath).entries.find(
     (entry) => entry.key === key && entry.expiresAt > now
   );
@@ -3858,54 +4119,70 @@ var checkHarnessAvailability = async (request, overrides = {}) => {
     );
   }
   try {
+    const listedModels = modelRequests.length > 0 ? await active.listModels(harness, executableIdentity, request.workspace) : null;
+    const directMap = listedModels && listedModels.length > 0 ? resolveModelsFromList(listedModels, modelRequests) : void 0;
+    const resolvedArgs = directMap ? resolveCliArgs(harness, invocation.cliArgs, directMap) : void 0;
+    const probeCliArgs = resolvedArgs?.kind === "resolved" ? resolvedArgs.cliArgs : invocation.cliArgs;
+    const needsProbeMapping = modelRequests.length > 0 && directMap === void 0;
     const evidence = readinessEvidence();
-    const prompt = readinessPrompt(evidence);
-    const command = purpose === "review" ? buildReviewCommand({
-      harness,
-      cliArgs: invocation.cliArgs,
-      workspace: probeWorkspace,
-      prompt
-    }) : definition.buildCommand(probeWorkspace, invocation.cliArgs, prompt);
-    const probe = await active.runProbe(
-      { ...command, executable: executableIdentity },
-      PROBE_TIMEOUT_MS
-    );
+    const prompt = readinessPrompt(evidence) + (needsProbeMapping ? modelMappingPrompt(harness, modelRequests) : "");
+    const timeoutMs = needsProbeMapping ? MODEL_MAPPING_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS;
+    const runWith = (cliArgs) => {
+      const command = purpose === "review" ? buildReviewCommand({ harness, cliArgs, workspace: probeWorkspace, prompt }) : adapter2.buildCommand({ cliArgs, workspace: probeWorkspace, prompt });
+      return active.runProbe({ ...command, executable: executableIdentity }, timeoutMs);
+    };
+    let probe = await runWith(probeCliArgs);
+    const withoutModels = withoutModelOptions(harness, probeCliArgs);
+    const reviewArgsVerified = purpose === "review" && resolvedArgs?.kind === "resolved";
+    if (probe.exitCode !== 0 && !probe.timedOut && !probe.error && !reviewArgsVerified && withoutModels.length !== probeCliArgs.length) {
+      fs9.rmSync(path9.join(probeWorkspace, MODEL_MAP_FILE), { force: true });
+      probe = await runWith(withoutModels);
+    }
     const available = probe.exitCode === 0 && !probe.timedOut && hasReadinessEvidence(probeWorkspace, evidence);
-    return complete(
-      outcome(
-        harness,
-        available,
-        now,
-        available ? "Harness readiness verified." : probeFailureReason(probe)
-      )
+    const result = outcome(
+      harness,
+      available,
+      now,
+      available ? "Harness readiness verified." : probeFailureReason(probe, timeoutMs)
     );
+    if (!available || modelRequests.length === 0) return complete(result);
+    const models = directMap ?? readModelMapping(probeWorkspace, modelRequests);
+    return complete({
+      ...result,
+      models,
+      ...models.source === "list" ? {} : { expiresAt: now + UNAVAILABLE_TTL_MS }
+    });
   } finally {
-    fs8.rmSync(probeWorkspace, { recursive: true, force: true });
+    fs9.rmSync(probeWorkspace, { recursive: true, force: true });
   }
 };
 
 // src/skill-scripts/shared/harness-discovery.ts
+var unavailable = (harness, now, reason) => ({
+  harness,
+  available: false,
+  observedAt: now,
+  expiresAt: now,
+  reason,
+  source: "probe"
+});
 var discoverHarnesses = async (request, overrides = {}) => {
   const configuration = loadHarnessConfiguration(request.strikethrooRoot);
   if (configuration.kind === "invalid") {
     const now = (overrides.now ?? Date.now)();
     return {
-      outcomes: SUPPORTED_HARNESSES.map((harness) => ({
-        harness,
-        available: false,
-        observedAt: now,
-        expiresAt: now,
-        reason: "Harness configuration is invalid.",
-        source: "probe"
-      })),
+      outcomes: SUPPORTED_HARNESSES.map(
+        (harness) => unavailable(harness, now, "Harness configuration is invalid.")
+      ),
       reviewerCandidates: [],
       configurationErrors: configuration.errors
     };
   }
+  const resolvedCliArgs = /* @__PURE__ */ new Map();
   const outcomes = await Promise.all(
     SUPPORTED_HARNESSES.map(async (harness) => {
       try {
-        return await checkHarnessAvailability(
+        const outcome2 = await checkHarnessAvailability(
           {
             strikethrooRoot: request.strikethrooRoot,
             workspace: request.workspace,
@@ -3916,16 +4193,20 @@ var discoverHarnesses = async (request, overrides = {}) => {
           },
           overrides
         );
-      } catch (error) {
-        const now = Date.now();
-        return {
+        if (!outcome2.available) return outcome2;
+        const cliArgs = resolveCliArgs(
           harness,
-          available: false,
-          observedAt: now,
-          expiresAt: now,
-          reason: error instanceof Error ? error.message : "Harness availability check failed.",
-          source: "probe"
-        };
+          configuration.config[harness].cliArgs,
+          outcome2.models
+        );
+        if (cliArgs.kind === "unresolved") {
+          return { ...outcome2, available: false, reason: cliArgs.detail };
+        }
+        resolvedCliArgs.set(harness, cliArgs.cliArgs);
+        return outcome2;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "Harness availability check failed.";
+        return unavailable(harness, Date.now(), reason);
       }
     })
   );
@@ -3935,13 +4216,16 @@ var discoverHarnesses = async (request, overrides = {}) => {
   );
   const reviewerCandidates = isReady(request.currentHarness) ? [...alternatives, request.currentHarness] : alternatives;
   const reviewerInvocations = Object.fromEntries(
-    reviewerCandidates.map((harness) => [harness, { cliArgs: configuration.config[harness].cliArgs }])
+    reviewerCandidates.map((harness) => [
+      harness,
+      { cliArgs: resolvedCliArgs.get(harness) ?? configuration.config[harness].cliArgs }
+    ])
   );
   return { outcomes, reviewerCandidates, reviewerInvocations };
 };
 
 // src/skill-scripts/shared/review-findings.ts
-var import_child_process4 = require("child_process");
+var import_child_process5 = require("child_process");
 var SEVERITIES = ["critical", "major", "minor", "info"];
 var XMLLINT_TIMEOUT_MS = 3e4;
 var OUTPUT_CAP = 2e3;
@@ -3955,7 +4239,7 @@ var runXmllint = (args, timeoutMs, stdoutLimit = OUTPUT_CAP) => new Promise((res
     resolve5(run2);
   };
   const capped = (current, chunk) => current.length < OUTPUT_CAP ? current + String(chunk).slice(0, OUTPUT_CAP - current.length) : current;
-  const child = (0, import_child_process4.spawn)("xmllint", ["--nonet", ...args], {
+  const child = (0, import_child_process5.spawn)("xmllint", ["--nonet", ...args], {
     shell: false,
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -4160,43 +4444,35 @@ var FORBIDDEN_DECLARATION_RE = /<!(DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION)\b/i;
 var hasForbiddenDeclarations = (xml) => FORBIDDEN_DECLARATION_RE.test(stripCommentsCdataAndPis(xml));
 
 // src/skill-scripts/code-review.ts
-var HOOK_RELATIVE_PATH = path9.join("config", "hooks", "CODE_REVIEW.md");
-var XSD_RELATIVE_PATH = path9.join("config", "schemas", "self-review-v2.xsd");
+var HOOK_RELATIVE_PATH = path10.join("config", "hooks", "CODE_REVIEW.md");
+var XSD_RELATIVE_PATH = path10.join("config", "schemas", "self-review-v2.xsd");
 var REVIEW_DIR_NAME = "review";
 var BASE_COMMIT_FILE_NAME = "base-commit.json";
 var REVIEW_FILE_NAME = "review.xml";
 var FINDINGS_FILE_NAME = "findings.json";
 var TRANSCRIPT_FILE_NAME = "reviewer-output.txt";
-var errorMessage2 = (error) => error instanceof Error ? error.message : String(error);
-var readFileOrNull = (filePath) => {
-  try {
-    return fs9.readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
+var writeReviewFile = (file, contents) => {
+  fs10.mkdirSync(path10.dirname(file), { recursive: true });
+  fs10.writeFileSync(file, contents, "utf8");
 };
 var writeTranscript = (reviewDir, transcript) => {
   if (transcript === void 0 || transcript === "") return;
   try {
-    fs9.mkdirSync(reviewDir, { recursive: true });
-    fs9.writeFileSync(path9.join(reviewDir, TRANSCRIPT_FILE_NAME), transcript, "utf8");
+    writeReviewFile(path10.join(reviewDir, TRANSCRIPT_FILE_NAME), transcript);
   } catch {
   }
 };
 var createFindingsGate = () => async (context) => {
-  const reviewDir = path9.dirname(context.reviewFile);
-  const findingsFile = path9.join(reviewDir, FINDINGS_FILE_NAME);
-  const record = (payload) => {
+  const findingsFile = path10.join(path10.dirname(context.reviewFile), FINDINGS_FILE_NAME);
+  const write = (file, contents, what) => {
     try {
-      fs9.mkdirSync(reviewDir, { recursive: true });
-      fs9.writeFileSync(findingsFile, `${JSON.stringify(payload, null, 2)}
-`, "utf8");
+      writeReviewFile(file, contents);
     } catch (error) {
-      throw new Error(
-        `The review findings could not be written to ${findingsFile}: ${errorMessage2(error)}`
-      );
+      throw new Error(`${what} could not be written to ${file}: ${errorMessage(error)}`);
     }
   };
+  const record = (payload) => write(findingsFile, `${JSON.stringify(payload, null, 2)}
+`, "The review findings");
   const base = { reviewFile: context.reviewFile, xsdFile: context.xsdFile };
   const fail2 = (kind, detail) => {
     record({ ...base, status: kind, detail, findings: [] });
@@ -4207,19 +4483,12 @@ var createFindingsGate = () => async (context) => {
     const detail = "The reviewer printed no complete findings document between this dispatch's delimiters. A review with no findings document cannot be read as a review with no findings.";
     return fail2("findings-absent", detail);
   }
-  try {
-    fs9.mkdirSync(reviewDir, { recursive: true });
-    fs9.writeFileSync(
-      context.reviewFile,
-      delivered.endsWith("\n") ? delivered : `${delivered}
+  write(
+    context.reviewFile,
+    delivered.endsWith("\n") ? delivered : `${delivered}
 `,
-      "utf8"
-    );
-  } catch (error) {
-    throw new Error(
-      `The delivered findings document could not be written to ${context.reviewFile}: ` + errorMessage2(error)
-    );
-  }
+    "The delivered findings document"
+  );
   if (hasForbiddenDeclarations(delivered)) {
     const detail = `${context.reviewFile} carries a DOCTYPE or entity declaration (<!DOCTYPE, <!ENTITY, <!ELEMENT, <!ATTLIST or <!NOTATION). The review gate accepts only the schema's own syntax, so the document was refused before validation and none of its findings was recorded.`;
     return fail2("schema-invalid", detail);
@@ -4287,24 +4556,24 @@ var defaultDependencies2 = {
   validatorAvailable: () => executableResolves("xmllint")
 };
 var readReviewerSkill = () => {
-  const skillFile = path9.resolve(__dirname, "..", "SKILL.md");
-  const content = readFileOrNull(skillFile);
+  const skillFile = path10.resolve(__dirname, "..", "SKILL.md");
+  const content = readTextOrNull(skillFile);
   return content === null ? "Load the `st-code-review` skill and follow its Operating Procedure. If that skill is not installed on this harness, follow the mandate below exactly." : content;
 };
 var skip = (reason, detail) => decide({ kind: "skipped", reason, detail });
+var infrastructureFailure = (detail) => decide({ kind: "infrastructure-failure", detail });
 var runReview = async (request, overrides = {}) => {
   const dependencies2 = { ...defaultDependencies2, ...overrides };
   const startPath = request.startPath ?? process.cwd();
   const strikethrooRoot = discoverPlanWorkspace(request.plan, startPath);
   if (!strikethrooRoot) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `No Strikethroo workspace was found for plan "${request.plan}" from ${startPath}.`
-    });
+    return infrastructureFailure(
+      `No Strikethroo workspace was found for plan "${request.plan}" from ${startPath}.`
+    );
   }
   const configuration = loadCodeReviewConfiguration(strikethrooRoot);
   if (configuration.kind === "invalid") {
-    return decide({ kind: "infrastructure-failure", detail: configuration.detail });
+    return infrastructureFailure(configuration.detail);
   }
   if (!configuration.enabled) {
     return skip(
@@ -4313,8 +4582,8 @@ var runReview = async (request, overrides = {}) => {
     );
   }
   checkWorkspaceSchema(strikethrooRoot);
-  const hookFile = path9.join(strikethrooRoot, HOOK_RELATIVE_PATH);
-  const hookContent = readFileOrNull(hookFile);
+  const hookFile = path10.join(strikethrooRoot, HOOK_RELATIVE_PATH);
+  const hookContent = readTextOrNull(hookFile);
   if (hookContent === null) {
     return skip(
       "hook-absent",
@@ -4327,8 +4596,8 @@ var runReview = async (request, overrides = {}) => {
       `The code review mandate at ${hookFile} is empty, so the opted-in review gate was skipped.`
     );
   }
-  const xsdFile = path9.join(strikethrooRoot, XSD_RELATIVE_PATH);
-  if (!fs9.existsSync(xsdFile)) {
+  const xsdFile = path10.join(strikethrooRoot, XSD_RELATIVE_PATH);
+  if (!fs10.existsSync(xsdFile)) {
     return skip(
       "xsd-absent",
       `No findings schema at ${xsdFile}, so findings could not be validated and the review gate was skipped. Re-run \`npx strikethroo init\` to add it.`
@@ -4340,22 +4609,18 @@ var runReview = async (request, overrides = {}) => {
       "No `xmllint` on PATH, so emitted findings could not be validated against the vendored schema and the review gate was skipped. Install libxml2-utils (Debian/Ubuntu), libxml2 (Homebrew), or your platform equivalent to enable the gate."
     );
   }
-  const workspace = path9.dirname(path9.dirname(strikethrooRoot));
+  const workspace = path10.dirname(path10.dirname(strikethrooRoot));
   const resolved = resolvePlan(request.plan, startPath);
   if (!resolved) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `Plan "${request.plan}" was not found or is invalid.`
-    });
+    return infrastructureFailure(`Plan "${request.plan}" was not found or is invalid.`);
   }
   if (resolved.strikethrooRoot !== strikethrooRoot) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `Plan "${request.plan}" resolved outside the workspace whose review preference was checked.`
-    });
+    return infrastructureFailure(
+      `Plan "${request.plan}" resolved outside the workspace whose review preference was checked.`
+    );
   }
   const { planDir, planFile, planId } = resolved;
-  const baseCommitFile = path9.join(planDir, REVIEW_DIR_NAME, BASE_COMMIT_FILE_NAME);
+  const baseCommitFile = path10.join(planDir, REVIEW_DIR_NAME, BASE_COMMIT_FILE_NAME);
   const baseCommit = readBaseCommit(baseCommitFile);
   if (baseCommit === null) {
     return skip(
@@ -4369,12 +4634,9 @@ var runReview = async (request, overrides = {}) => {
     currentHarness: request.currentHarness
   });
   if (discovery.configurationErrors !== void 0) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `Harness invocation configuration is invalid: ${discovery.configurationErrors.join(
-        " "
-      )}`
-    });
+    return infrastructureFailure(
+      `Harness invocation configuration is invalid: ${discovery.configurationErrors.join(" ")}`
+    );
   }
   const harness = discovery.reviewerCandidates[0];
   if (harness === void 0) {
@@ -4389,10 +4651,9 @@ var runReview = async (request, overrides = {}) => {
   }
   const diff = dependencies2.readDiff(workspace, baseCommit);
   if (diff === null) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `git diff ${baseCommit} failed in ${workspace}. The base commit was recorded, so this is a real failure rather than an absent-scope skip.`
-    });
+    return infrastructureFailure(
+      `git diff ${baseCommit} failed in ${workspace}. The base commit was recorded, so this is a real failure rather than an absent-scope skip.`
+    );
   }
   if (diff.trim() === "") {
     return skip(
@@ -4400,25 +4661,23 @@ var runReview = async (request, overrides = {}) => {
       `The diff from ${baseCommit} to the working tree in ${workspace} is empty, so there was nothing to review. No reviewer was dispatched, and nothing was certified.`
     );
   }
-  const reviewDir = path9.join(planDir, REVIEW_DIR_NAME);
-  const reviewFile = path9.join(reviewDir, REVIEW_FILE_NAME);
+  const reviewDir = path10.join(planDir, REVIEW_DIR_NAME);
+  const reviewFile = path10.join(reviewDir, REVIEW_FILE_NAME);
   try {
-    fs9.mkdirSync(reviewDir, { recursive: true });
+    fs10.mkdirSync(reviewDir, { recursive: true });
   } catch (error) {
-    return decide({
-      kind: "infrastructure-failure",
-      detail: `Could not create the review directory ${reviewDir}: ${errorMessage2(error)}`
-    });
+    return infrastructureFailure(
+      `Could not create the review directory ${reviewDir}: ${errorMessage(error)}`
+    );
   }
-  const staleArtifacts = [reviewFile, path9.join(reviewDir, TRANSCRIPT_FILE_NAME)];
+  const staleArtifacts = [reviewFile, path10.join(reviewDir, TRANSCRIPT_FILE_NAME)];
   for (const stale of staleArtifacts) {
     try {
-      fs9.rmSync(stale, { force: true });
+      fs10.rmSync(stale, { force: true });
     } catch (error) {
-      return decide({
-        kind: "infrastructure-failure",
-        detail: `Could not remove the stale review artifact ${stale}: ${errorMessage2(error)}`
-      });
+      return infrastructureFailure(
+        `Could not remove the stale review artifact ${stale}: ${errorMessage(error)}`
+      );
     }
   }
   const deliveryToken = makeDeliveryToken();
@@ -4443,7 +4702,7 @@ var runReview = async (request, overrides = {}) => {
     ...invocation === void 0 ? {} : { cliArgs: invocation.cliArgs }
   });
   if (dispatched.kind === "infrastructure-failure") {
-    return decide({ kind: "infrastructure-failure", detail: dispatched.detail });
+    return infrastructureFailure(dispatched.detail);
   }
   if (dispatched.kind === "fallback") {
     return decide({
@@ -4487,64 +4746,40 @@ var reviewedFieldsFor = (outcome2) => {
     return { verdict: { kind: "review-failed" }, detail: outcome2.detail };
   }
   const { counts, findingsFile } = outcome2;
-  if (counts.total === 0) {
-    return {
-      verdict: { kind: "review-recorded" },
-      counts,
-      detail: `The reviewer raised no findings. See ${findingsFile}.`
-    };
-  }
   const byLabel = SEVERITIES.filter((label) => counts[label] > 0).map((label) => `${counts[label]} ${label}`).concat(counts.unlabelled > 0 ? [`${counts.unlabelled} unlabelled`] : []).join(", ");
   return {
     verdict: { kind: "review-recorded" },
     counts,
-    detail: `The reviewer raised ${counts.total} finding(s) (${byLabel}). They are recorded, not applied: read them and decide which to act on. See ${findingsFile}.`
+    detail: counts.total === 0 ? `The reviewer raised no findings. See ${findingsFile}.` : `The reviewer raised ${counts.total} finding(s) (${byLabel}). They are recorded, not applied: read them and decide which to act on. See ${findingsFile}.`
   };
 };
 var _resultLine = (result) => `${JSON.stringify(result)}
 `;
-var emit = (result) => {
-  process.stdout.write(_resultLine(result));
-  process.exit(_classify(result).exitCode);
-};
-var main = async (startPath = process.cwd()) => {
+function emit(result) {
+  emitJsonLine(result, _classify(result).exitCode);
+}
+var main = async () => {
   const [planArg, harnessArg] = process.argv.slice(2);
   if (!planArg || !harnessArg || !SUPPORTED_HARNESSES.includes(harnessArg)) {
     emit(
-      decide({
-        kind: "infrastructure-failure",
-        detail: `Usage: code-review.cjs <plan-id-or-path> <current-harness>. <current-harness> is one of: ${SUPPORTED_HARNESSES.join(", ")}.`
-      })
+      infrastructureFailure(
+        `Usage: code-review.cjs <plan-id-or-path> <current-harness>. <current-harness> is one of: ${SUPPORTED_HARNESSES.join(", ")}.`
+      )
     );
   }
-  const result = await runReview({
-    plan: planArg,
-    currentHarness: harnessArg,
-    startPath
-  });
-  emit(result);
+  emit(await runReview({ plan: planArg, currentHarness: harnessArg }));
 };
 if (require.main === module) {
   main().catch((error) => {
-    emit(
-      decide({
-        kind: "infrastructure-failure",
-        detail: `Code review gate infrastructure failed: ${errorMessage2(error)}`
-      })
-    );
+    emit(infrastructureFailure(`Code review gate infrastructure failed: ${errorMessage(error)}`));
   });
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   _classify,
-  _extractReviewDocument,
-  _makeDeliveryToken,
-  _readBaseCommit,
   _readCumulativeDiff,
   _resultLine,
-  buildReviewerPrompt,
   createFindingsGate,
-  main,
   runReview
 });
 /*! Bundled license information:
